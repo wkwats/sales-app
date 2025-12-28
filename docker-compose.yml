@@ -1,0 +1,228 @@
+services:
+  # Databases
+  authdb:
+    image: postgres:16
+    container_name: authdb
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: auth_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - authdb_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  catalogdb:
+    image: postgres:16
+    container_name: catalogdb
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: catalog_db
+    ports:
+      - "5433:5432"
+    volumes:
+      - catalogdb_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  salesdb:
+    image: postgres:16
+    container_name: salesdb
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: sales_db
+    ports:
+      - "5434:5432"
+    volumes:
+      - salesdb_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  customerdb:
+    image: postgres:16
+    container_name: customerdb
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: customer_db
+    ports:
+      - "5435:5432"
+    volumes:
+      - customerdb_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  paymentdb:
+    image: postgres:16
+    container_name: paymentdb
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: payment_db
+    ports:
+      - "5436:5432"
+    volumes:
+      - paymentdb_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Auth Service
+  auth_service:
+    build:
+      context: ./backend/auth_service
+      dockerfile: Dockerfile
+    container_name: auth_service
+    env_file:
+      - ./backend/auth_service/.env
+    volumes:
+      - ./backend/auth_service/.env:/app/.env:ro
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@authdb:5432/auth_db
+      INTERNAL_API_KEY: changeme
+    ports:
+      - "8001:8001"
+    depends_on:
+      authdb:
+        condition: service_healthy
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8001 --reload
+
+  # Catalog Service
+  catalog_service:
+    build:
+      context: ./backend/catalog_service
+      dockerfile: Dockerfile
+    container_name: catalog_service
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@catalogdb:5432/catalog_db
+      AUTH_SERVICE_URL: http://auth_service:8001
+      AUTH_SERVICE_INTERNAL_KEY: changeme
+      QBO_BASE_URL: https://sandbox-quickbooks.api.intuit.com
+    ports:
+      - "8002:8002"
+    depends_on:
+      catalogdb:
+        condition: service_healthy
+      auth_service:
+        condition: service_started
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8002 --reload
+
+  # Sales Service
+  sales_service:
+    build:
+      context: ./backend/sales_service
+      dockerfile: Dockerfile
+    container_name: sales_service
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@salesdb:5432/sales_db
+      AUTH_SERVICE_URL: http://auth_service:8001
+      AUTH_SERVICE_INTERNAL_KEY: changeme
+      CATALOG_SERVICE_URL: http://catalog_service:8002
+      QBO_BASE_URL: https://sandbox-quickbooks.api.intuit.com
+      POS_DEFAULT_CUSTOMER_NAME: Walk-in Customer
+    ports:
+      - "8003:8003"
+    depends_on:
+      salesdb:
+        condition: service_healthy
+      auth_service:
+        condition: service_started
+      catalog_service:
+        condition: service_started
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8003 --reload
+
+  # Customer Service
+  customer_service:
+    build:
+      context: ./backend/customer_service
+      dockerfile: Dockerfile
+    container_name: customer_service
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@customerdb:5432/customer_db
+      AUTH_SERVICE_URL: http://auth_service:8001
+      AUTH_SERVICE_INTERNAL_KEY: changeme
+      QBO_BASE_URL: https://sandbox-quickbooks.api.intuit.com
+    ports:
+      - "8004:8004"
+    depends_on:
+      customerdb:
+        condition: service_healthy
+      auth_service:
+        condition: service_started
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8004 --reload
+
+  # Payment Service
+  payment_service:
+    build:
+      context: ./backend/payment_service
+      dockerfile: Dockerfile
+    container_name: payment_service
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@paymentdb:5432/payment_db
+      MPESA_CONSUMER_KEY: ${MPESA_CONSUMER_KEY:-your_consumer_key}
+      MPESA_CONSUMER_SECRET: ${MPESA_CONSUMER_SECRET:-your_consumer_secret}
+      MPESA_BUSINESS_SHORTCODE: ${MPESA_BUSINESS_SHORTCODE:-your_shortcode}
+      MPESA_PASSKEY: ${MPESA_PASSKEY:-your_passkey}
+      MPESA_ENVIRONMENT: ${MPESA_ENVIRONMENT:-sandbox}
+      MPESA_CALLBACK_URL: ${MPESA_CALLBACK_URL:-http://localhost:8005/v1/webhooks/mpesa-stk}
+    ports:
+      - "8005:8005"
+    depends_on:
+      paymentdb:
+        condition: service_healthy
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8005 --reload
+
+  # BFF Service
+  bff_service:
+    build:
+      context: ./backend/bff_service
+      dockerfile: Dockerfile
+    container_name: bff_service
+    environment:
+      CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
+      AUTH_SERVICE_URL: http://auth_service:8001
+      CATALOG_SERVICE_URL: http://catalog_service:8002
+      SALES_SERVICE_URL: http://sales_service:8003
+      CUSTOMER_SERVICE_URL: http://customer_service:8004
+      PAYMENT_SERVICE_URL: http://payment_service:8005
+      INTERNAL_API_KEY: changeme
+    ports:
+      - "8000:8000"
+    depends_on:
+      auth_service:
+        condition: service_started
+      catalog_service:
+        condition: service_started
+      sales_service:
+        condition: service_started
+      customer_service:
+        condition: service_started
+      payment_service:
+        condition: service_started
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+volumes:
+  authdb_data:
+  catalogdb_data:
+  salesdb_data:
+  customerdb_data:
+  paymentdb_data:
+

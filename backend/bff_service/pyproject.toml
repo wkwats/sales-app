@@ -1,0 +1,45 @@
+[project]
+name = "bff-service"
+version = "0.1.0"
+description = "Backend-for-Frontend service for QBO POS system"
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [
+  { name = "Watson Kambo", email = "watson@example.com" }
+]
+
+dependencies = [
+  "fastapi>=0.115.6",
+  "uvicorn[standard]>=0.32.1",
+  "httpx>=0.27.2",
+  "pydantic>=2.10.4",
+  "pydantic-settings>=2.7.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "ruff>=0.8.0",
+  "black>=24.10.0",
+  "mypy>=1.13.0",
+]
+
+[tool.black]
+line-length = 100
+target-version = ["py311"]
+
+[tool.ruff]
+line-length = 100
+select = ["E", "F", "I", "B"]
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+ignore_missing_imports = true
+
+[tool.uvicorn]
+factory = false
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
